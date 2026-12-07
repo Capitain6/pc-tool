@@ -63,7 +63,7 @@ try:
 except Exception:
     pass
 
-VERSION     = "1.3"
+VERSION     = "1.4"
 APP_NAME    = "PC Tool"
 GITHUB_REPO = "Capitaine6/pc-tool"
 APP_DIR     = os.path.join(os.environ.get("APPDATA", ""), "PCTool")

@@ -1,24 +1,42 @@
+<div align="center">
+
+<img src="docs/assets/logo.png" width="90" alt="PC Tool" />
+
 # PC Tool
 
-Outil tout-en-un de **maintenance système Windows**, de **contrôle à distance** et de **maison connectée (domotique)**, avec une interface moderne en Python / CustomTkinter.
+### Entretenez, sécurisez et pilotez votre PC Windows — sans prise de tête.
 
-> Projet personnel — Windows 10/11.
+Une boîte à outils tout-en-un en Python / CustomTkinter : diagnostic, nettoyage, sécurité,
+optimisation, contrôle à distance et maison connectée. Pensée autant pour les **débutants** que pour les **experts**.
+
+![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/Licence-MIT-6366f1)
+
+<br/>
+
+<img src="docs/assets/screenshot-accueil.png" width="760" alt="Page d'accueil de PC Tool" />
+
+</div>
 
 ## ✨ Fonctionnalités
 
 **Surveillance**
 - Tableau de bord temps réel (CPU, RAM, disque, réseau) + score de santé
-- Diagnostic complet en 1 clic (note globale A→E + rapport exportable)
+- Diagnostic complet en 1 clic (note globale + rapport exportable)
 - Moniteur de processus, performance, disques
 
 **Maintenance**
 - Nettoyage (Temp, corbeille, DNS, SFC, DISM)
 - Gestionnaire de démarrage (active/désactive comme le Gestionnaire des tâches)
 - Désinstalleur, applications, pilotes, services
+- **Analyseur d'espace disque** — voir ce qui occupe le disque, façon WinDirStat
+- **Maintenance automatique** — nettoyage hebdomadaire planifié, même app fermée
 
 **Sécurité**
 - Audit de sécurité noté (pare-feu, antivirus, UAC, ports, MAJ…)
 - Détection de bloatware, confidentialité
+- Optimisation / tweaks Windows réversibles (façon Winhance)
 
 **Réseau & distant**
 - Outils réseau (speedtest, DNS, ports, Wake-on-LAN)
@@ -29,11 +47,27 @@ Outil tout-en-un de **maintenance système Windows**, de **contrôle à distance
 - Prises Shelly / Tasmota, ampoules Philips Hue, Wake-on-LAN, URL perso
 - Scènes « tout allumer / tout éteindre » — 100 % local, sans cloud
 
+## 👋 Pensée pour les débutants
+
+- **Écran d'accueil guidé** : de grandes cartes d'objectifs (Vérifier la santé, Nettoyer, Sécuriser…)
+- **Mode Simple / Expert** : affichez l'essentiel, ou débloquez toutes les options avancées
+- **Bulles d'aide** au survol et **écran de bienvenue** au premier lancement
+
 ## 🧩 Plugins
 
 Les fonctions supplémentaires se déposent dans le dossier [`plugins/`](plugins/).
-Chaque plugin est un fichier `.py` qui s'ajoute automatiquement comme nouvelle page.
-Voir [`plugins/README.md`](plugins/README.md).
+Chaque plugin est un fichier `.py` qui s'ajoute **automatiquement** comme nouvelle page.
+
+```python
+# plugins/mon_plugin.py
+PLUGIN = {"name": "Mon outil", "icon": "Performance", "group": "PLUGINS"}
+
+def build(app, page):
+    ctk.CTkLabel(page, text="Bonjour 👋", text_color=app.TEXT).pack(padx=16, pady=16)
+```
+
+Voir [`plugins/README.md`](plugins/README.md). Plugins inclus : Optimisation, Notes,
+Espace disque, Maintenance auto.
 
 ## 🛠 Développement
 
@@ -43,6 +77,9 @@ python timop.py
 
 # Construire l'exe
 pyinstaller timop.spec
+
+# Lancer la maintenance en ligne de commande (utilisé par la tâche planifiée)
+python timop.py --maintenance
 ```
 
 ## 📦 Structure
@@ -51,10 +88,17 @@ pyinstaller timop.spec
 |---|---|
 | `timop.py` | Application principale |
 | `timop.spec` | Build PyInstaller |
-| `make_logo.py` / `make_icon.py` | Génération du logo / de l'icône |
+| `make_logo.py` | Génération du logo / de l'icône |
 | `icon.ico` / `logo_mark.png` | Assets visuels |
 | `plugins/` | Plugins (fonctions ajoutées à chaud) |
+| `docs/` | Site de présentation (GitHub Pages) |
+
+## 🌐 Site
+
+Le site de présentation est dans [`docs/`](docs/) — activable via **Settings → Pages → branche `main` / dossier `/docs`**.
 
 ---
 
-🤖 Développé avec [Claude Code](https://claude.com/claude-code)
+<div align="center">
+🤖 Développé avec <a href="https://claude.com/claude-code">Claude Code</a>
+</div>
