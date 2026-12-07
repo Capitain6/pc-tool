@@ -68,7 +68,7 @@ except Exception:
 
 VERSION     = "1.1"
 APP_NAME    = "PC Tool"
-GITHUB_REPO = "Capitaine6/pc-tool"
+GITHUB_REPO = "Capitain6/pc-tool"
 APP_DIR     = os.path.join(os.environ.get("APPDATA", ""), "PCTool")
 LOG_FILE    = os.path.join(APP_DIR, "historique.log")
 SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
