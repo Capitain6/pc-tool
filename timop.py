@@ -4735,8 +4735,15 @@ class App(ExtraMixin, ctk.CTk):
         threading.Thread(target=t, daemon=True).start()
 
     def _open(self, cmd, label):
+        # Lancement NON bloquant et hors du thread UI : évite de figer l'interface
+        # (ex. l'outil MRT qui mettait toute l'app en pause le temps de démarrer).
         self._log(f"▶  Ouverture : {label}")
-        os.system(f"start {cmd}")
+        def t():
+            try:
+                subprocess.Popen(f'start "" {cmd}', shell=True)
+            except Exception as e:
+                self._log_exc(f"ouverture {label}", e)
+        threading.Thread(target=t, daemon=True).start()
 
     def _run_sync(self, cmd, label):
         self._log(f"   ▷ {label}…")
@@ -9203,6 +9210,16 @@ class App(ExtraMixin, ctk.CTk):
     # ════════════════════════════════════════════════════════
     # TICK — mise à jour périodique du tableau de bord
     # ════════════════════════════════════════════════════════
+    def _is_foreground(self):
+        """True si la fenêtre de l'app est au premier plan (sinon on ralentit la boucle)."""
+        try:
+            import ctypes
+            if not getattr(self, "_hwnd", 0):
+                self._hwnd = ctypes.windll.user32.GetAncestor(self.winfo_id(), 2)  # GA_ROOT
+            return self._hwnd == ctypes.windll.user32.GetForegroundWindow()
+        except Exception:
+            return True
+
     def _tick(self):
         next_delay = self.settings.get("tick_interval", TICK_INTERVAL)
         eco = self.settings.get("eco_mode", False)
@@ -9215,6 +9232,10 @@ class App(ExtraMixin, ctk.CTk):
                     return
             except Exception:
                 log_ignored()
+            # Hors premier plan (tu bosses sur une autre fenêtre) → on ralentit beaucoup
+            # la boucle : grosse économie CPU/batterie, les stats restent à jour au retour.
+            if not self._is_foreground():
+                next_delay = max(next_delay, 4000)
 
             self._tick_count += 1
             cpu     = psutil.cpu_percent()
