@@ -304,6 +304,66 @@ def render_nav_icon(key, size=20, color=(170, 178, 197, 255)):
         d.line([int(S*0.62), int(S*0.30), int(S*0.62), int(S*0.34)], fill=C, width=w)
     return img.resize((size, size), Image.LANCZOS)
 
+
+class Tooltip:
+    """Petite bulle d'aide qui apparaît au survol d'un widget (explication simple)."""
+    def __init__(self, widget, text, app=None, delay=450):
+        self.widget = widget
+        self.text = text
+        self.app = app
+        self.delay = delay
+        self.tip = None
+        self._after = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _=None):
+        self._cancel()
+        try:
+            self._after = self.widget.after(self.delay, self._show)
+        except Exception:
+            self._after = None
+
+    def _cancel(self):
+        if self._after:
+            try: self.widget.after_cancel(self._after)
+            except Exception: pass
+            self._after = None
+
+    def _show(self):
+        if self.tip or not self.text:
+            return
+        try:
+            x = self.widget.winfo_rootx() + 14
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+        except Exception:
+            return
+        if self.app is not None:
+            bg, fg, bd = self.app.CARD, self.app.TEXT, self.app.BORDER
+        else:
+            bg, fg, bd = "#1b1e27", "#e6e9f0", "#33384a"
+        try:
+            self.tip = tw = tk.Toplevel(self.widget)
+            tw.wm_overrideredirect(True)
+            tw.wm_geometry(f"+{x}+{y}")
+            try: tw.attributes("-topmost", True)
+            except Exception: pass
+            outer = tk.Frame(tw, bg=bd)
+            outer.pack()
+            tk.Label(outer, text=self.text, bg=bg, fg=fg, font=("Segoe UI", 9),
+                     justify="left", wraplength=300, padx=10, pady=6, bd=0).pack(padx=1, pady=1)
+        except Exception:
+            self.tip = None
+
+    def _hide(self, _=None):
+        self._cancel()
+        if self.tip:
+            try: self.tip.destroy()
+            except Exception: pass
+            self.tip = None
+
+
 BLOATWARE = [
     "mcafee","norton","avast","avg","coupon","babylon","conduit",
     "opencandy","mywebsearch","ask toolbar","weatherbug","bonzi",
@@ -2355,6 +2415,13 @@ class ExtraMixin:
     def _x_ui(self, fn):
         try:
             self.after(0, fn)
+        except Exception:
+            log_ignored()
+
+    def _tip(self, widget, text):
+        """Attache une bulle d'aide au survol du widget."""
+        try:
+            Tooltip(widget, text, app=self)
         except Exception:
             log_ignored()
 
@@ -4840,18 +4907,24 @@ class App(ExtraMixin, ctk.CTk):
             font=FONT_SMALL, corner_radius=8, height=30, width=100,
             border_width=1, border_color=self.BORDER)
         self.theme_btn.pack(side="left", padx=(0,8))
+        self._tip(self.theme_btn, "Basculer entre le thème sombre et le thème clair.")
 
-        ctk.CTkButton(hdr_right, text=self._t("settings"),
+        settings_btn = ctk.CTkButton(hdr_right, text=self._t("settings"),
                       command=self._open_settings,
                       fg_color=self.RAISED, hover_color=self.CARD, text_color=self.TEXT,
                       font=FONT_SMALL, corner_radius=8, height=30, width=120,
-                      border_width=1, border_color=self.BORDER).pack(side="left", padx=(0,8))
+                      border_width=1, border_color=self.BORDER)
+        settings_btn.pack(side="left", padx=(0,8))
+        self._tip(settings_btn, "Réglages de l'application : thème, couleur, langue, "
+                                "page de démarrage, planification…")
 
-        ctk.CTkButton(hdr_right, text=self._t("about"),
+        about_btn = ctk.CTkButton(hdr_right, text=self._t("about"),
                       command=self._open_about,
                       fg_color=self.RAISED, hover_color=self.CARD, text_color=self.TEXT,
                       font=FONT_SMALL, corner_radius=8, height=30, width=110,
-                      border_width=1, border_color=self.BORDER).pack(side="left", padx=(0,8))
+                      border_width=1, border_color=self.BORDER)
+        about_btn.pack(side="left", padx=(0,8))
+        self._tip(about_btn, "Version, informations et revoir l'écran de bienvenue.")
 
         self.update_btn = ctk.CTkButton(
             hdr_right, text="🔍  Mises à jour",
@@ -4860,6 +4933,7 @@ class App(ExtraMixin, ctk.CTk):
             font=FONT_SMALL, corner_radius=8, height=30, width=130,
             border_width=1, border_color=self.BORDER)
         self.update_btn.pack(side="left", padx=(0,16))
+        self._tip(self.update_btn, "Vérifier si une nouvelle version de PC Tool est disponible.")
 
         stats_row = ctk.CTkFrame(hdr_right, fg_color="transparent")
         stats_row.pack(side="left")
@@ -4880,6 +4954,11 @@ class App(ExtraMixin, ctk.CTk):
                                        fg_color=self.RAISED, corner_radius=12, height=28)
         for w in (self.lbl_score, self.lbl_cpu, self.lbl_ram, self.lbl_net, self.lbl_time):
             w.pack(side="left", padx=6)
+        self._tip(self.lbl_score, "Score de santé global du PC (sur 100). "
+                                  "Calculé depuis le Dashboard ou le Diagnostic complet.")
+        self._tip(self.lbl_cpu, "Processeur : part de puissance de calcul utilisée en ce moment.")
+        self._tip(self.lbl_ram, "Mémoire vive : part de la RAM occupée par les programmes ouverts.")
+        self._tip(self.lbl_net, "Réseau : débit internet/local utilisé en ce moment.")
 
         ctk.CTkFrame(self, height=1, fg_color=self.BORDER, corner_radius=0).pack(fill="x")
 
@@ -4960,6 +5039,9 @@ class App(ExtraMixin, ctk.CTk):
             text_color=self.TEXT)
         self._mode_seg.set("Expert" if self.settings.get("ui_mode") == "expert" else "Simple")
         self._mode_seg.pack(fill="x")
+        self._tip(self._mode_seg,
+                  "Simple : n'affiche que l'essentiel pour entretenir votre PC.\n"
+                  "Expert : débloque toutes les pages avancées (services, pilotes, réseau…).")
 
         search_wrap = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         search_wrap.pack(fill="x", padx=8, pady=(10,2))
@@ -4972,11 +5054,14 @@ class App(ExtraMixin, ctk.CTk):
 
         launcher_row = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         launcher_row.pack(fill="x", padx=8, pady=(8,0))
-        ctk.CTkButton(
+        launcher_btn = ctk.CTkButton(
             launcher_row, text="⚙  Tout afficher", command=self._open_page_launcher,
             fg_color=self.RAISED, hover_color=self.CARD, text_color=self.TEXT,
             font=FONT_SMALL, corner_radius=8, height=32,
-            border_width=1, border_color=self.BORDER).pack(fill="x")
+            border_width=1, border_color=self.BORDER)
+        launcher_btn.pack(fill="x")
+        self._tip(launcher_btn, "Ouvrir la liste complète de toutes les pages, "
+                                "même celles masquées en mode Simple.")
 
         self._recent_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent", height=1)
         self._recent_frame.pack(fill="x", padx=8, pady=(8,0))
@@ -4988,11 +5073,13 @@ class App(ExtraMixin, ctk.CTk):
                       fg_color="#FF5E5B", hover_color="#e04f4c", text_color="white",
                       font=(UI_FONT,11,"bold"), corner_radius=8, height=38).pack(
                           side="bottom", fill="x", padx=8, pady=(8,12))
-        ctk.CTkButton(self.sidebar, text=f"🚨  {self._t('emergency')}",
+        emergency_btn = ctk.CTkButton(self.sidebar, text=f"🚨  {self._t('emergency')}",
                       command=self.do_mode_urgence,
                       fg_color=RED2, hover_color=RED, text_color=self.TEXT,
-                      font=(UI_FONT,12,"bold"), corner_radius=8, height=44).pack(
-                          side="bottom", fill="x", padx=8, pady=(8,0))
+                      font=(UI_FONT,12,"bold"), corner_radius=8, height=44)
+        emergency_btn.pack(side="bottom", fill="x", padx=8, pady=(8,0))
+        self._tip(emergency_btn, "PC lent ou qui rame ? Lance en un clic un nettoyage et "
+                                 "des réparations rapides pour le relancer.")
         ctk.CTkFrame(self.sidebar, height=1, fg_color=self.BORDER).pack(side="bottom", fill="x", pady=(0,8))
 
         nav_scroll = ctk.CTkScrollableFrame(self.sidebar, fg_color="transparent")
