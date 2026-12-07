@@ -99,7 +99,9 @@ DEFAULT_SETTINGS = {
     "sched_enabled":    False,
     "sched_day":        "Lundi",
     "sched_hour":       "08:00",
-    "startup_page":     "Dashboard",
+    "startup_page":     "Accueil",
+    "ui_mode":          "simple",     # "simple" (débutant) ou "expert" (toutes les pages)
+    "welcome_seen":     False,        # écran de bienvenue au 1er lancement
     "remote_port":      REMOTE_DEFAULT_PORT,
     "remote_password":  "",          # généré aléatoirement au 1er lancement
     "wol_hosts":        [],
@@ -288,6 +290,12 @@ def render_nav_icon(key, size=20, color=(170, 178, 197, 255)):
         m = int(S*0.18); d.ellipse([m, m, S-m, S-m], outline=C, width=w)
         d.line([S//2, S//2, S//2, int(S*0.28)], fill=C, width=w)
         d.line([S//2, S//2, int(S*0.66), S//2], fill=C, width=w)
+    elif key == "Accueil":
+        m = int(S*0.16); d.ellipse([m, m, S-m, S-m], outline=C, width=w)
+        cx, cy = S//2, S//2
+        pts = [(cx, int(S*0.30)), (int(S*0.60), cy), (cx, int(S*0.70)), (int(S*0.40), cy)]
+        d.line(pts + [pts[0]], fill=C, width=w, joint="curve")
+        d.ellipse([cx-int(S*0.035), cy-int(S*0.035), cx+int(S*0.035), cy+int(S*0.035)], fill=C)
     else:
         # Icône "plugin / extension" : pièce de puzzle stylisée
         m = int(S*0.24); rr(m, int(S*0.34), S-m, S-m, int(S*0.05))
@@ -441,6 +449,11 @@ def load_settings():
             s = json.load(f)
     except Exception:
         s = {}
+    # Migration vers la nouvelle interface : les réglages d'avant le redesign
+    # (sans la clé "welcome_seen") qui pointaient encore sur l'ancien défaut
+    # "Dashboard" basculent sur la page d'Accueil guidée.
+    if "welcome_seen" not in s and s.get("startup_page") == "Dashboard":
+        s["startup_page"] = "Accueil"
     for k, v in DEFAULT_SETTINGS.items():
         s.setdefault(k, v)
     if s.get("remote_password") in ("", "pctool", None):
@@ -2704,7 +2717,7 @@ class ExtraMixin:
     # NAVIGATION GROUPÉE
     # ════════════════════════════════════════════════════════
     NAV_GROUPS = [
-        ("GÉNÉRAL",      ["Dashboard", "Système"]),
+        ("GÉNÉRAL",      ["Accueil", "Dashboard", "Système"]),
         ("MAINTENANCE",  ["Nettoyage", "Performance", "Démarrage", "Désinstalleur", "Applications", "Disques"]),
         ("SÉCURITÉ",     ["Sécurité", "Confidentialité", "Services"]),
         ("RÉSEAU",       ["Réseau", "Outils réseau", "PC Distant"]),
@@ -4881,6 +4894,7 @@ class App(ExtraMixin, ctk.CTk):
         self.page_area.pack(fill="both", expand=True)
 
         # Build all pages
+        self._build_page_accueil()
         self._build_page_dashboard()
         self._build_page_systeme()
         self._build_page_nettoyage()
@@ -4946,6 +4960,7 @@ class App(ExtraMixin, ctk.CTk):
                      font=FONT_TINY, text_color=self.MUTED)
 
         lang_pages = {
+            "Accueil":        ("Accueil",               "🏠"),
             "Dashboard":      (self._t("dashboard"),   "📊"),
             "Système":        (self._t("system"),      "🖥"),
             "Nettoyage":      (self._t("clean"),       "🧹"),
@@ -4978,8 +4993,8 @@ class App(ExtraMixin, ctk.CTk):
         self.bind("<Control-c>", lambda e: self.do_stop_ping())
         self.bind("<Escape>",    lambda e: self._close_about_if_open())
 
-        start_page = self.settings.get("startup_page", "Dashboard")
-        self._show(start_page if start_page in self._pages else "Dashboard")
+        start_page = self.settings.get("startup_page", "Accueil")
+        self._show(start_page if start_page in self._pages else "Accueil")
 
     def _close_about_if_open(self):
         if self._about_open:
@@ -5108,6 +5123,87 @@ class App(ExtraMixin, ctk.CTk):
     # ════════════════════════════════════════════════════════
     # PAGE  DASHBOARD
     # ════════════════════════════════════════════════════════
+    def _build_page_accueil(self):
+        page = ctk.CTkScrollableFrame(self.page_area, fg_color=self.BG)
+        self._pages["Accueil"] = page
+
+        # ── Bandeau d'accueil ────────────────────────────────
+        hero = ctk.CTkFrame(page, fg_color=self.CARD, corner_radius=14,
+                            border_width=1, border_color=self.BORDER)
+        hero.pack(fill="x", padx=16, pady=(14, 8))
+        hi = ctk.CTkFrame(hero, fg_color="transparent")
+        hi.pack(fill="x", padx=22, pady=18)
+        ctk.CTkLabel(hi, text="Bienvenue sur PC Tool  👋",
+                     font=FONT_TITLE, text_color=self.TEXT).pack(anchor="w")
+        ctk.CTkLabel(hi, text="Que voulez-vous faire aujourd'hui ? Choisissez un objectif ci-dessous — "
+                              "chaque action vous guide étape par étape.",
+                     font=FONT_BODY, text_color=self.MUTED,
+                     wraplength=820, justify="left").pack(anchor="w", pady=(6, 0))
+
+        # ── Grille d'objectifs ───────────────────────────────
+        grid = ctk.CTkFrame(page, fg_color="transparent")
+        grid.pack(fill="both", expand=True, padx=12, pady=(4, 10))
+        grid.grid_columnconfigure((0, 1), weight=1, uniform="acc")
+
+        def big_card(r, c, emoji, title, desc, cmd, color):
+            card = ctk.CTkFrame(grid, fg_color=self.CARD, corner_radius=14,
+                                border_width=1, border_color=self.BORDER)
+            card.grid(row=r, column=c, padx=8, pady=8, sticky="nsew")
+            inner = ctk.CTkFrame(card, fg_color="transparent")
+            inner.pack(fill="both", expand=True, padx=18, pady=16)
+            badge = ctk.CTkFrame(inner, fg_color=color, corner_radius=12, width=54, height=54)
+            badge.pack(anchor="w")
+            badge.pack_propagate(False)
+            ctk.CTkLabel(badge, text=emoji, font=(UI_FONT, 24), text_color="#ffffff").pack(expand=True)
+            ctk.CTkLabel(inner, text=title, font=FONT_HEAD, text_color=self.TEXT,
+                         anchor="w").pack(anchor="w", pady=(12, 2))
+            ctk.CTkLabel(inner, text=desc, font=FONT_SMALL, text_color=self.MUTED,
+                         anchor="w", justify="left", wraplength=340).pack(anchor="w")
+            ctk.CTkLabel(inner, text="Ouvrir  →", font=(UI_FONT, 12, "bold"),
+                         text_color=color).pack(anchor="w", pady=(12, 0))
+
+            def enter(_=None): card.configure(border_color=color, fg_color=self.RAISED)
+            def leave(_=None): card.configure(border_color=self.BORDER, fg_color=self.CARD)
+            def click(_=None):
+                try: cmd()
+                except Exception as e: self._log_exc("accueil", e)
+
+            def bind_all(wdg):
+                wdg.bind("<Enter>", enter); wdg.bind("<Leave>", leave); wdg.bind("<Button-1>", click)
+                try: wdg.configure(cursor="hand2")
+                except Exception: pass
+                for ch in wdg.winfo_children():
+                    bind_all(ch)
+            bind_all(card)
+
+        cards = [
+            ("🩺", "Vérifier la santé", "Analyse complète de votre PC avec un score de santé clair.",
+             self.do_full_diagnostic, GREEN),
+            ("🧹", "Nettoyer mon PC", "Libère de l'espace disque et supprime les fichiers inutiles.",
+             lambda: self._show("Nettoyage"), BLUE),
+            ("🔒", "Sécuriser", "Antivirus, pare-feu et recherche de menaces sur le PC.",
+             lambda: self._show("Sécurité"), RED),
+            ("🚀", "Optimiser", "Accélère le démarrage et les performances de Windows.",
+             lambda: self._show("Optimisation" if "Optimisation" in self._pages else "Performance"), PURPLE),
+            ("🖥", "Contrôler un autre PC", "Prenez la main à distance sur un PC du même réseau.",
+             lambda: self._show("PC Distant"), CYAN),
+            ("🏠", "Maison connectée", "Pilotez vos objets connectés et votre domotique.",
+             lambda: self._show("Maison"), ORANGE),
+        ]
+        for i, (emoji, title, desc, cmd, color) in enumerate(cards):
+            big_card(i // 2, i % 2, emoji, title, desc, cmd, color)
+
+        # ── Astuce bas de page ───────────────────────────────
+        tip = ctk.CTkFrame(page, fg_color="transparent")
+        tip.pack(fill="x", padx=18, pady=(2, 14))
+        if is_admin():
+            txt, col = "✅  Lancé en administrateur — toutes les fonctions sont disponibles.", GREEN
+        else:
+            txt, col = ("💡  Astuce : lancez PC Tool en administrateur (clic droit → "
+                        "« Exécuter en tant qu'administrateur ») pour débloquer toutes les fonctions."), ORANGE
+        ctk.CTkLabel(tip, text=txt, font=FONT_SMALL, text_color=col,
+                     wraplength=820, justify="left").pack(anchor="w")
+
     def _build_page_dashboard(self):
         page = ctk.CTkScrollableFrame(self.page_area, fg_color=self.BG)
         self._pages["Dashboard"] = page
