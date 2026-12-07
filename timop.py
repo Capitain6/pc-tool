@@ -9826,6 +9826,88 @@ class App(ExtraMixin, ctk.CTk):
 # ════════════════════════════════════════════════════════════
 # ENTRY POINT
 # ════════════════════════════════════════════════════════════
+def _maint_human(n):
+    n = float(n)
+    for u in ("o", "Ko", "Mo", "Go", "To"):
+        if n < 1024 or u == "To":
+            return (f"{n:.0f} {u}" if u == "o" else f"{n:.1f} {u}")
+        n /= 1024
+    return f"{n:.1f} To"
+
+
+def _maint_log(msg):
+    try:
+        ensure_dir()
+        with open(os.path.join(APP_DIR, "maintenance.log"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}\n")
+    except Exception:
+        pass
+
+
+def _maint_clean_dir(path):
+    """Supprime le contenu d'un dossier temporaire ; renvoie (octets_libérés, nb_fichiers)."""
+    freed = 0
+    nfiles = 0
+    if not path or not os.path.isdir(path):
+        return freed, nfiles
+    for root, dirs, files in os.walk(path, topdown=False, onerror=lambda e: None):
+        for name in files:
+            fp = os.path.join(root, name)
+            try:
+                sz = os.path.getsize(fp)
+                os.remove(fp)
+                freed += sz
+                nfiles += 1
+            except Exception:
+                pass
+        for name in dirs:
+            try:
+                os.rmdir(os.path.join(root, name))
+            except Exception:
+                pass
+    return freed, nfiles
+
+
+def _maint_empty_recycle_bin():
+    try:
+        import ctypes
+        # SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND
+        ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 7)
+        return True
+    except Exception:
+        return False
+
+
+def run_maintenance_task():
+    """Maintenance « headless » lancée par le Planificateur de tâches Windows
+    (sans interface) : nettoie les fichiers temporaires et vide la corbeille."""
+    ensure_dir()
+    _maint_log("=== Maintenance automatique — début ===")
+    total_freed = 0
+    total_files = 0
+    targets = [os.environ.get("TEMP"), os.environ.get("TMP"),
+               os.path.join(os.environ.get("LOCALAPPDATA", ""), "Temp")]
+    seen = set()
+    for t in targets:
+        if not t:
+            continue
+        tn = os.path.normcase(os.path.abspath(t))
+        if tn in seen:
+            continue
+        seen.add(tn)
+        fr, nf = _maint_clean_dir(t)
+        total_freed += fr
+        total_files += nf
+        _maint_log(f"Nettoyé {t} : {nf} fichier(s), {_maint_human(fr)} libérés")
+    if _maint_empty_recycle_bin():
+        _maint_log("Corbeille vidée")
+    _maint_log(f"=== Terminé : {total_files} fichier(s), {_maint_human(total_freed)} libérés au total ===")
+    return total_freed, total_files
+
+
 if __name__ == "__main__":
+    if "--maintenance" in sys.argv:
+        run_maintenance_task()
+        sys.exit(0)
     app = App()
     app.mainloop()
