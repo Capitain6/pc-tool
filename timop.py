@@ -289,7 +289,11 @@ def render_nav_icon(key, size=20, color=(170, 178, 197, 255)):
         d.line([S//2, S//2, S//2, int(S*0.28)], fill=C, width=w)
         d.line([S//2, S//2, int(S*0.66), S//2], fill=C, width=w)
     else:
-        d.ellipse([int(S*0.4), int(S*0.4), int(S*0.6), int(S*0.6)], fill=C)
+        # Icône "plugin / extension" : pièce de puzzle stylisée
+        m = int(S*0.24); rr(m, int(S*0.34), S-m, S-m, int(S*0.05))
+        d.arc([int(S*0.38), int(S*0.18), int(S*0.62), int(S*0.42)], 180, 360, fill=C, width=w)
+        d.line([int(S*0.38), int(S*0.30), int(S*0.38), int(S*0.34)], fill=C, width=w)
+        d.line([int(S*0.62), int(S*0.30), int(S*0.62), int(S*0.34)], fill=C, width=w)
     return img.resize((size, size), Image.LANCZOS)
 
 BLOATWARE = [
@@ -2721,10 +2725,68 @@ class ExtraMixin:
         except Exception:
             return None
 
+    # ════════════════════════════════════════════════════════
+    # SYSTÈME DE PLUGINS
+    # ════════════════════════════════════════════════════════
+    def _plugin_dirs(self):
+        """Dossiers scannés pour les plugins : embarqué + dossier utilisateur modifiable."""
+        dirs = [_resource_path("plugins")]
+        user = os.path.join(APP_DIR, "plugins")
+        try:
+            os.makedirs(user, exist_ok=True)
+        except Exception:
+            log_ignored()
+        dirs.append(user)
+        return dirs
+
+    def _load_plugins(self):
+        """Découvre les plugins (.py) et les ajoute comme pages de navigation.
+        Un plugin définit un dict PLUGIN {name, icon, group} et une fonction build(app, page)."""
+        import importlib.util
+        self._plugins = []
+        plugin_names = []
+        seen = set()
+        for d in self._plugin_dirs():
+            if not os.path.isdir(d):
+                continue
+            for fn in sorted(os.listdir(d)):
+                if not fn.endswith(".py") or fn.startswith("_") or fn in seen:
+                    continue
+                seen.add(fn)
+                path = os.path.join(d, fn)
+                try:
+                    spec = importlib.util.spec_from_file_location(f"pctool_plugin_{fn[:-3]}", path)
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    build_fn = getattr(mod, "build", None)
+                    if not callable(build_fn):
+                        continue
+                    meta = getattr(mod, "PLUGIN", {}) or {}
+                    name = str(meta.get("name") or fn[:-3])
+                    key = name if name not in self._pages else f"{name} ·plugin"
+                    icon = meta.get("icon", "_plugin")
+                    self._lang_pages[key] = (name, icon)
+                    page = ctk.CTkScrollableFrame(self.page_area, fg_color=self.BG)
+                    self._pages[key] = page
+                    try:
+                        build_fn(self, page)
+                    except Exception as e:
+                        self._log_exc(f"plugin build {name}", e)
+                        ctk.CTkLabel(page, text=f"⚠ Erreur dans le plugin « {name} » :\n{e}",
+                                     font=FONT_SMALL, text_color=RED, justify="left").pack(padx=20, pady=20)
+                    plugin_names.append(key)
+                    self._plugins.append({"name": name, "file": path, "key": key})
+                except Exception as e:
+                    self._log_exc(f"plugin load {fn}", e)
+        if plugin_names:
+            self._nav_groups = list(self.NAV_GROUPS) + [("PLUGINS", plugin_names)]
+            try: self._log(f"🧩  {len(plugin_names)} plugin(s) chargé(s) : " + ", ".join(plugin_names))
+            except Exception: log_ignored()
+
     def _build_nav(self, parent):
         self._nav_rows, self._nav_group_lbls = {}, []
         self._nav_icon_imgs = {}
-        for group, names in self.NAV_GROUPS:
+        for group, names in getattr(self, "_nav_groups", self.NAV_GROUPS):
             lbl = ctk.CTkLabel(parent, text=group, font=(UI_FONT, 10, "bold"), text_color=self.MUTED, anchor="w")
             self._nav_group_lbls.append((lbl, [n for n in names if n in self._lang_pages]))
             for name in names:
@@ -4899,7 +4961,9 @@ class App(ExtraMixin, ctk.CTk):
             "Maison":         ("Maison connectée",     "🏠"),
         }
         self._lang_pages = lang_pages
-        self._nav_order = list(lang_pages.keys())
+        self._nav_groups = list(self.NAV_GROUPS)
+        self._load_plugins()                      # pages ajoutées par les plugins
+        self._nav_order = list(self._lang_pages.keys())
         self._build_nav(nav_scroll)
 
         self.bind("<Control-s>", lambda e: self._save_log())

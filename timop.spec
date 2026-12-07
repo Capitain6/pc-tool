@@ -5,7 +5,7 @@ a = Analysis(
     ['timop.py'],
     pathex=[],
     binaries=[],
-    datas=[('icon.ico', '.'), ('logo_mark.png', '.')],
+    datas=[('icon.ico', '.'), ('logo_mark.png', '.'), ('plugins', 'plugins')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
