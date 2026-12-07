@@ -5129,6 +5129,96 @@ class App(ExtraMixin, ctk.CTk):
         start_page = self.settings.get("startup_page", "Accueil")
         self._show(start_page if start_page in self._pages else "Accueil")
 
+        if not self.settings.get("welcome_seen", False):
+            self.after(600, self._show_welcome)
+
+    def _show_welcome(self):
+        """Écran de bienvenue au 1er lancement : présentation + choix du mode."""
+        try:
+            win = ctk.CTkToplevel(self)
+        except Exception:
+            return
+        self._welcome_win = win
+        win.title("Bienvenue sur PC Tool")
+        win.geometry("560x640")
+        win.configure(fg_color=self.BG)
+        try:
+            win.transient(self)
+            win.after(120, win.grab_set)
+        except Exception:
+            pass
+        win.update_idletasks()
+        try:
+            x = self.winfo_rootx() + max((self.winfo_width() - 560) // 2, 0)
+            y = self.winfo_rooty() + max((self.winfo_height() - 640) // 2, 0)
+            win.geometry(f"+{x}+{y}")
+        except Exception:
+            pass
+
+        try:
+            from PIL import Image as _PILImage
+            logo = ctk.CTkImage(light_image=_PILImage.open(_resource_path("logo_mark.png")),
+                                dark_image=_PILImage.open(_resource_path("logo_mark.png")), size=(60, 60))
+            ctk.CTkLabel(win, text="", image=logo).pack(pady=(24, 4))
+        except Exception:
+            ctk.CTkLabel(win, text="🖥", font=FONT_TITLE, text_color=BLUE).pack(pady=(24, 4))
+
+        ctk.CTkLabel(win, text="Bienvenue sur PC Tool  👋",
+                     font=FONT_TITLE, text_color=self.TEXT).pack()
+        ctk.CTkLabel(win, text="Votre boîte à outils pour entretenir, sécuriser et piloter votre PC.",
+                     font=FONT_BODY, text_color=self.MUTED,
+                     wraplength=440, justify="center").pack(pady=(6, 14))
+
+        feats = [
+            ("🩺", "Vérifier la santé de votre PC avec un score clair."),
+            ("🧹", "Nettoyer et libérer de l'espace disque."),
+            ("🔒", "Sécuriser : antivirus, pare-feu, menaces."),
+            ("🚀", "Optimiser le démarrage et les performances."),
+            ("🖥", "Contrôler un autre PC à distance."),
+            ("🏠", "Piloter votre maison connectée."),
+        ]
+        fl = ctk.CTkFrame(win, fg_color=self.CARD, corner_radius=12,
+                          border_width=1, border_color=self.BORDER)
+        fl.pack(fill="x", padx=28, pady=(0, 14))
+        for emo, txt in feats:
+            r = ctk.CTkFrame(fl, fg_color="transparent")
+            r.pack(fill="x", padx=16, pady=5)
+            ctk.CTkLabel(r, text=emo, font=(UI_FONT, 15), width=30).pack(side="left")
+            ctk.CTkLabel(r, text=txt, font=FONT_SMALL, text_color=self.TEXT,
+                         anchor="w", justify="left", wraplength=400).pack(side="left")
+
+        ctk.CTkLabel(win, text="Choisissez votre niveau :",
+                     font=FONT_HEAD, text_color=self.TEXT).pack(pady=(2, 6))
+        mode_var = ctk.StringVar(value="Simple")
+        ctk.CTkSegmentedButton(
+            win, values=["Simple", "Expert"], variable=mode_var,
+            font=FONT_SMALL, height=34, corner_radius=8,
+            fg_color=self.RAISED, selected_color=BLUE, selected_hover_color=BLUE2,
+            unselected_color=self.RAISED, unselected_hover_color=self.CARD,
+            text_color=self.TEXT).pack()
+        ctk.CTkLabel(win, text="Simple : l'essentiel, sans se perdre (conseillé pour débuter).\n"
+                              "Expert : toutes les options avancées. Modifiable à tout moment.",
+                     font=FONT_TINY, text_color=self.MUTED, justify="center").pack(pady=(6, 12))
+
+        def start():
+            mode = "expert" if mode_var.get() == "Expert" else "simple"
+            self.settings["ui_mode"] = mode
+            self.settings["welcome_seen"] = True
+            try: save_settings(self.settings)
+            except Exception: log_ignored()
+            try: self._mode_seg.set("Expert" if mode == "expert" else "Simple")
+            except Exception: log_ignored()
+            self._apply_ui_mode()
+            self._show("Accueil")
+            try: win.grab_release()
+            except Exception: pass
+            win.destroy()
+
+        ctk.CTkButton(win, text="Commencer  →", command=start,
+                      fg_color=BLUE, hover_color=BLUE2, text_color="#ffffff",
+                      font=(UI_FONT, 13, "bold"), corner_radius=10, height=44, width=220).pack(pady=(2, 18))
+        win.protocol("WM_DELETE_WINDOW", start)
+
     def _close_about_if_open(self):
         if self._about_open:
             self._about_open = False
@@ -9393,7 +9483,7 @@ class App(ExtraMixin, ctk.CTk):
         win.after(120, lambda: (win.grab_set() if win.winfo_exists() else None))
 
     def _open_about(self):
-        win = ctk.CTkToplevel(self); win.title("À propos"); win.geometry("420x320")
+        win = ctk.CTkToplevel(self); win.title("À propos"); win.geometry("420x390")
         win.configure(fg_color=self.BG); win.grab_set()
         ctk.CTkLabel(win, text="🛠  PC Tool", font=FONT_TITLE, text_color=self.TEXT).pack(pady=(30,4))
         ctk.CTkLabel(win, text=f"Version {VERSION}", font=FONT_HEAD, text_color=BLUE).pack()
@@ -9402,7 +9492,11 @@ class App(ExtraMixin, ctk.CTk):
         ctk.CTkLabel(win, text="© 2025 PC Tool — Licence MIT", font=FONT_TINY, text_color=self.MUTED).pack()
         ctk.CTkButton(win, text="✔  Vérifier les mises à jour", command=lambda: [win.destroy(), self.do_check_update()],
                       fg_color=BLUE, hover_color=BLUE2, text_color=self.TEXT, font=FONT_SMALL,
-                      corner_radius=8, height=36).pack(pady=20, padx=30, fill="x")
+                      corner_radius=8, height=36).pack(pady=(20,6), padx=30, fill="x")
+        ctk.CTkButton(win, text="👋  Revoir l'écran de bienvenue",
+                      command=lambda: [win.destroy(), self._show_welcome()],
+                      fg_color=self.RAISED, hover_color=self.CARD, text_color=self.TEXT, font=FONT_SMALL,
+                      corner_radius=8, height=34, border_width=1, border_color=self.BORDER).pack(pady=(0,16), padx=30, fill="x")
 
     def do_check_update(self):
         def t():
