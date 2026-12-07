@@ -5015,7 +5015,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(win, text=f"Version {VERSION}", font=FONT_HEAD, text_color=BLUE).pack()
         ctk.CTkLabel(win, text="Utilitaire de maintenance système Windows\nInterfaçage local et distant via TCP",
                      font=FONT_SMALL, text_color=self.MUTED, justify="center").pack(pady=12)
-        ctk.CTkLabel(win, text="© 2025 PC Tool — Licence MIT", font=FONT_TINY, text_color=self.MUTED).pack()
+        ctk.CTkLabel(win, text="© 2026 Capitain6 — Tous droits réservés", font=FONT_TINY, text_color=self.MUTED).pack()
         ctk.CTkButton(win, text="✔  Vérifier les mises à jour", command=lambda: [win.destroy(), self.do_check_update()],
                       fg_color=BLUE, hover_color=BLUE2, text_color=self.TEXT, font=FONT_SMALL,
                       corner_radius=8, height=36).pack(pady=20, padx=30, fill="x")

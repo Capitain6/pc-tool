@@ -11,7 +11,7 @@ optimisation, contrôle à distance et maison connectée. Pensée autant pour le
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![License](https://img.shields.io/badge/Licence-MIT-6366f1)
+![Droits](https://img.shields.io/badge/Droits-Tous%20réservés-ef4444)
 
 <br/>
 
@@ -96,6 +96,12 @@ python timop.py --maintenance
 ## 🌐 Site
 
 Le site de présentation est dans [`docs/`](docs/) — activable via **Settings → Pages → branche `main` / dossier `/docs`**.
+
+## ⚖️ Droits
+
+**© 2026 Capitain6 — Tous droits réservés.** Ce dépôt est public à des fins de
+démonstration uniquement. Le code peut être **consulté**, mais **pas réutilisé,
+copié ni redistribué** sans autorisation écrite. Voir [`LICENSE`](LICENSE).
 
 ---
 
