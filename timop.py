@@ -2846,6 +2846,38 @@ class ExtraMixin:
                 try: btn.configure(image=img)
                 except Exception: log_ignored()
 
+    # ── Mode d'affichage Simple / Expert ─────────────────────
+    # Pages gardées en mode "Simple" (l'essentiel pour un débutant).
+    # Les pages ajoutées par des plugins sont toujours affichées.
+    SIMPLE_PAGES = {
+        "Accueil", "Dashboard", "Nettoyage", "Sécurité", "Démarrage",
+        "Désinstalleur", "Applications", "PC Distant", "Maison", "Historique",
+    }
+
+    def _mode_visible(self):
+        """Ensemble des pages à afficher selon le mode courant."""
+        if self.settings.get("ui_mode", "simple") == "expert":
+            return set(self._nav_order)
+        keep = set(self.SIMPLE_PAGES)
+        for p in getattr(self, "_plugins", []):
+            keep.add(p.get("key", p.get("name")))
+        return keep & set(self._nav_order)
+
+    def _apply_ui_mode(self):
+        """Replie la navigation sur le mode courant ; revient à l'Accueil si besoin."""
+        vis = self._mode_visible()
+        self._repack_nav(vis)
+        if self._current and self._current not in vis:
+            self._show("Accueil")
+
+    def _on_mode_change(self, value):
+        self.settings["ui_mode"] = "expert" if value == "Expert" else "simple"
+        try: save_settings(self.settings)
+        except Exception: log_ignored()
+        self._apply_ui_mode()
+        self._log("🧭  Mode d'affichage : " +
+                  ("Expert — toutes les pages" if value == "Expert" else "Simple — l'essentiel"))
+
     # ════════════════════════════════════════════════════════
     # PAGE  APPLICATIONS (winget)
     # ════════════════════════════════════════════════════════
@@ -4916,8 +4948,21 @@ class App(ExtraMixin, ctk.CTk):
         self._build_page_outils_reseau()
         self._build_page_maison()
 
+        mode_wrap = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        mode_wrap.pack(fill="x", padx=8, pady=(12,0))
+        ctk.CTkLabel(mode_wrap, text="MODE D'AFFICHAGE", font=FONT_TINY,
+                     text_color=self.MUTED).pack(anchor="w", padx=2, pady=(0,2))
+        self._mode_seg = ctk.CTkSegmentedButton(
+            mode_wrap, values=["Simple", "Expert"], command=self._on_mode_change,
+            font=FONT_SMALL, height=30, corner_radius=8,
+            fg_color=self.RAISED, selected_color=BLUE, selected_hover_color=BLUE2,
+            unselected_color=self.RAISED, unselected_hover_color=self.CARD,
+            text_color=self.TEXT)
+        self._mode_seg.set("Expert" if self.settings.get("ui_mode") == "expert" else "Simple")
+        self._mode_seg.pack(fill="x")
+
         search_wrap = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        search_wrap.pack(fill="x", padx=8, pady=(14,2))
+        search_wrap.pack(fill="x", padx=8, pady=(10,2))
         self._nav_search = ctk.CTkEntry(
             search_wrap, placeholder_text="🔍  Rechercher…",
             fg_color=self.RAISED, text_color=self.TEXT,
@@ -4987,6 +5032,7 @@ class App(ExtraMixin, ctk.CTk):
         self._load_plugins()                      # pages ajoutées par les plugins
         self._nav_order = list(self._lang_pages.keys())
         self._build_nav(nav_scroll)
+        self._apply_ui_mode()
 
         self.bind("<Control-s>", lambda e: self._save_log())
         self.bind("<Control-l>", lambda e: self._clear())
@@ -5056,7 +5102,7 @@ class App(ExtraMixin, ctk.CTk):
             w.destroy()
         self._action_results_frame.configure(height=1)
         if not filt:
-            self._repack_nav(set(self._nav_order))
+            self._repack_nav(self._mode_visible())
             return
         matched_pages = set()
         for name in self._nav_order:
