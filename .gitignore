@@ -1,0 +1,25 @@
+# ── Build / artefacts ──────────────────────────────
+build/
+dist/
+*.spec.bak
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ── Bootstrap / outils ─────────────────────────────
+get-pip.py
+
+# ── Local / IDE / OS ───────────────────────────────
+.vscode/
+.idea/
+*.log
+Thumbs.db
+desktop.ini
+
+# ── Données locales de l'app (jamais versionnées) ──
+settings.json
+*.pctxt
+PCTool_Recu/
+
+# ── Claude Code (local) ──────────────────────────
+.claude/settings.local.json
