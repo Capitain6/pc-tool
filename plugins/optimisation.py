@@ -4,7 +4,14 @@ import winreg
 import subprocess
 import customtkinter as ctk
 
-PLUGIN = {"name": "Optimisation", "icon": "Performance", "group": "PLUGINS"}
+PLUGIN = {
+    "name": "Optimisation",
+    "icon": "Performance",
+    "group": "PLUGINS",
+    "version": "1.0",
+    "category": "Performance",
+    "description": "Réglages Windows réversibles : confidentialité, interface, performance.",
+}
 
 HKCU = winreg.HKEY_CURRENT_USER
 HKLM = winreg.HKEY_LOCAL_MACHINE

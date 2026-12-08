@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "espace_disque",
+      "name": "Espace disque",
+      "description": "Voir ce qui prend de la place sur le disque (dossiers et fichiers les plus gros).",
+      "category": "Maintenance",
+      "icon": "Disques",
+      "version": "1.0",
+      "author": "Capitain6",
+      "min_app": "1.4",
+      "background": false,
+      "file": "plugins/espace_disque.py",
+      "sha256": "1dd9b4982d8a2f8d3b7f7956594cc2dd8f9e62b9a52c632b7842cb25c098972f"
+    },
+    {
+      "id": "maintenance",
+      "name": "Maintenance auto",
+      "description": "Nettoyage automatique chaque semaine, même quand l'app est fermée.",
+      "category": "Maintenance",
+      "icon": "Démarrage",
+      "version": "1.0",
+      "author": "Capitain6",
+      "min_app": "1.4",
+      "background": false,
+      "file": "plugins/maintenance.py",
+      "sha256": "e20e515ca5fa579878c7e5be5a6bf0dcf7259689bb7182cbde2dd3f072f4600f"
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "description": "Un bloc-notes rapide, sauvegardé automatiquement sur le PC.",
+      "category": "Outils",
+      "icon": "Rapport",
+      "version": "1.0",
+      "author": "Capitain6",
+      "min_app": "1.4",
+      "background": false,
+      "file": "plugins/notes.py",
+      "sha256": "a1dd3e399a73891ba07fa40b90dc43a74365974304a69c190f4a1d05b2baa624"
+    },
+    {
+      "id": "optimisation",
+      "name": "Optimisation",
+      "description": "Réglages Windows réversibles : confidentialité, interface, performance.",
+      "category": "Performance",
+      "icon": "Performance",
+      "version": "1.0",
+      "author": "Capitain6",
+      "min_app": "1.4",
+      "background": false,
+      "file": "plugins/optimisation.py",
+      "sha256": "ded8da5bd8e6a40a481cc9dc39d17171f4a065d4698cc896890452915c037f21"
+    },
+    {
+      "id": "tendances",
+      "name": "Tendances",
+      "description": "Graphiques de l'utilisation du processeur, de la mémoire et du disque dans le temps.",
+      "category": "Surveillance",
+      "icon": "Historique",
+      "version": "1.0",
+      "author": "Capitain6",
+      "min_app": "1.4",
+      "background": false,
+      "file": "plugins/tendances.py",
+      "sha256": "2fe7e4de95454f45195e5aac5eab31f65bac1dbe2fa6f5a87cc1695d88344db8"
+    },
+    {
+      "id": "minuteur",
+      "name": "Minuteur",
+      "description": "Éteint ou redémarre le PC automatiquement après le délai de votre choix.",
+      "category": "Outils",
+      "icon": "Démarrage",
+      "version": "1.0",
+      "author": "Capitain6",
+      "min_app": "1.4",
+      "background": false,
+      "file": "store/plugins/minuteur.py",
+      "sha256": "6c1a296d4884cb1bcf12f1e18b0db83a88586c1d0383407061ae28105de69d91"
+    }
+  ]
+}

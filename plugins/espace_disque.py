@@ -8,7 +8,14 @@ import threading
 import subprocess
 import customtkinter as ctk
 
-PLUGIN = {"name": "Espace disque", "icon": "Disques", "group": "PLUGINS"}
+PLUGIN = {
+    "name": "Espace disque",
+    "icon": "Disques",
+    "group": "PLUGINS",
+    "version": "1.0",
+    "category": "Maintenance",
+    "description": "Voir ce qui prend de la place sur le disque (dossiers et fichiers les plus gros).",
+}
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

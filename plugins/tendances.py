@@ -12,7 +12,14 @@ try:
 except Exception:
     psutil = None
 
-PLUGIN = {"name": "Tendances", "icon": "Historique", "group": "PLUGINS"}
+PLUGIN = {
+    "name": "Tendances",
+    "icon": "Historique",
+    "group": "PLUGINS",
+    "version": "1.0",
+    "category": "Surveillance",
+    "description": "Graphiques de l'utilisation du processeur, de la mémoire et du disque dans le temps.",
+}
 
 APP_DIR = os.path.join(os.environ.get("APPDATA", ""), "PCTool")
 TRENDS_FILE = os.path.join(APP_DIR, "tendances.csv")

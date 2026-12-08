@@ -67,7 +67,13 @@ def build(app, page):
 ```
 
 Voir [`plugins/README.md`](plugins/README.md). Plugins inclus : Optimisation, Notes,
-Espace disque, Maintenance auto.
+Espace disque, Maintenance auto, Tendances.
+
+### 🛍 Magasin de plugins
+La page **Magasin** installe de nouveaux plugins **en un clic**, sans redémarrer, et
+propose leurs mises à jour. Le catalogue est [`store/catalog.json`](store/catalog.json) ;
+pour y publier un plugin, déposez-le dans `store/plugins/` puis lancez
+`python store/build_catalog.py`.
 
 ## 🛠 Développement
 
@@ -90,7 +96,9 @@ python timop.py --maintenance
 | `timop.spec` | Build PyInstaller |
 | `make_logo.py` | Génération du logo / de l'icône |
 | `icon.ico` / `logo_mark.png` | Assets visuels |
-| `plugins/` | Plugins (fonctions ajoutées à chaud) |
+| `plugins/` | Plugins inclus dans l'app (fonctions ajoutées à chaud) |
+| `plugin_store.py` | Magasin : téléchargement, vérification, installation |
+| `store/` | Catalogue du magasin + plugins disponibles uniquement en ligne |
 | `docs/` | Site de présentation (GitHub Pages) |
 
 ## 🌐 Site

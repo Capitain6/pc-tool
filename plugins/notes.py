@@ -6,6 +6,9 @@ PLUGIN = {
     "name": "Notes",
     "icon": "Rapport",
     "group": "PLUGINS",
+    "version": "1.0",
+    "category": "Outils",
+    "description": "Un bloc-notes rapide, sauvegardé automatiquement sur le PC.",
 }
 
 NOTES_FILE = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")),
