@@ -90,6 +90,10 @@ python timop.py
 # Construire l'exe
 pyinstaller timop.spec
 
+# Publier une version (sans PC) : changer VERSION dans timop.py, fusionner dans main,
+# puis GitHub > Actions > « Publier une version » > Run workflow.
+# GitHub fabrique timop.exe sous Windows et crée la release vX.Y.
+
 # Lancer la maintenance en ligne de commande (utilisé par la tâche planifiée)
 python timop.py --maintenance
 ```

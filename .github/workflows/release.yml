@@ -1,0 +1,78 @@
+# Fabrique timop.exe sur une machine Windows de GitHub et publie la release.
+#
+# Pour publier une nouvelle version :
+#   1. Changer VERSION dans timop.py (ex. "1.6") et fusionner dans main.
+#   2. Onglet « Actions » > « Publier une version » > « Run workflow ».
+# La release vX.Y est créée avec timop.exe dedans ; l'app la propose alors
+# automatiquement à tous les utilisateurs (plugin « Mises à jour »).
+name: Publier une version
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Nouveautés (texte affiché dans l'app)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Lire la version
+        id: ver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path timop.py -Pattern '^VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $m) { throw "VERSION introuvable dans timop.py" }
+          $v = $m.Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version : $v"
+
+      - name: Vérifier que la version n'existe pas déjà
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v${{ steps.ver.outputs.version }}" 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "La release v${{ steps.ver.outputs.version }} existe déjà : augmentez VERSION dans timop.py." }
+          exit 0
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller customtkinter psutil pillow pystray
+
+      - name: Vérifier le catalogue du magasin
+        run: |
+          python store/build_catalog.py
+          git diff --exit-code store/catalog.json || (echo "store/catalog.json n'est pas à jour : lancez python store/build_catalog.py" && exit 1)
+
+      - name: Construire timop.exe
+        run: pyinstaller --noconfirm timop.spec
+
+      - name: Vérifier que l'exe existe
+        shell: pwsh
+        run: |
+          $f = Get-Item dist/timop.exe
+          Write-Host ("timop.exe : {0:N1} Mo" -f ($f.Length / 1MB))
+          (Get-FileHash dist/timop.exe -Algorithm SHA256).Hash
+
+      - name: Publier la release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $notes = if ($env:NOTES) { $env:NOTES } else { "PC Tool $v" }
+          gh release create "v$v" dist/timop.exe --title "PC Tool $v" --notes "$notes" --target "${{ github.sha }}"
