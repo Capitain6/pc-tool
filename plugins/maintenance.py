@@ -8,7 +8,14 @@ import subprocess
 import threading
 import customtkinter as ctk
 
-PLUGIN = {"name": "Maintenance auto", "icon": "Démarrage", "group": "PLUGINS"}
+PLUGIN = {
+    "name": "Maintenance auto",
+    "icon": "Démarrage",
+    "group": "PLUGINS",
+    "version": "1.0",
+    "category": "Maintenance",
+    "description": "Nettoyage automatique chaque semaine, même quand l'app est fermée.",
+}
 
 TASK_NAME = "PCTool-Maintenance"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)

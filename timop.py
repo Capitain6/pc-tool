@@ -20,6 +20,7 @@ import psutil
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
+import plugin_store
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from collections import deque
@@ -63,7 +64,7 @@ try:
 except Exception:
     pass
 
-VERSION     = "1.4"
+VERSION     = "1.5"
 APP_NAME    = "PC Tool"
 GITHUB_REPO = "Capitain6/pc-tool"
 APP_DIR     = os.path.join(os.environ.get("APPDATA", ""), "PCTool")
@@ -290,6 +291,10 @@ def render_nav_icon(key, size=20, color=(170, 178, 197, 255)):
         m = int(S*0.18); d.ellipse([m, m, S-m, S-m], outline=C, width=w)
         d.line([S//2, S//2, S//2, int(S*0.28)], fill=C, width=w)
         d.line([S//2, S//2, int(S*0.66), S//2], fill=C, width=w)
+    elif key == "Magasin":
+        # Sac de courses : corps arrondi + anse
+        rr(int(S*0.20), int(S*0.36), int(S*0.80), int(S*0.84), int(S*0.07))
+        d.arc([int(S*0.34), int(S*0.14), int(S*0.66), int(S*0.50)], 180, 360, fill=C, width=w)
     elif key == "Accueil":
         m = int(S*0.16); d.ellipse([m, m, S-m, S-m], outline=C, width=w)
         cx, cy = S//2, S//2
@@ -2819,74 +2824,184 @@ class ExtraMixin:
         dirs.append(user)
         return dirs
 
-    def _load_plugins(self):
-        """Découvre les plugins (.py) et les ajoute comme pages de navigation.
-        Un plugin définit un dict PLUGIN {name, icon, group} et une fonction build(app, page)."""
-        import importlib.util
-        self._plugins = []
-        plugin_names = []
-        seen = set()
+    def _plugin_candidates(self):
+        """Fichiers plugin disponibles, un par identifiant (nom du fichier sans .py).
+        Si un plugin existe à la fois dans l'app et dans le dossier utilisateur (mise à
+        jour venue du magasin), c'est la version la plus récente qui gagne."""
+        bundled_dir = _resource_path("plugins")
+        found = {}
         for d in self._plugin_dirs():
             if not os.path.isdir(d):
                 continue
+            source = "bundled" if os.path.normcase(os.path.abspath(d)) == \
+                os.path.normcase(os.path.abspath(bundled_dir)) else "user"
             for fn in sorted(os.listdir(d)):
-                if not fn.endswith(".py") or fn.startswith("_") or fn in seen:
+                if not fn.endswith(".py") or fn.startswith("_"):
                     continue
-                seen.add(fn)
                 path = os.path.join(d, fn)
-                try:
-                    spec = importlib.util.spec_from_file_location(f"pctool_plugin_{fn[:-3]}", path)
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    build_fn = getattr(mod, "build", None)
-                    if not callable(build_fn):
-                        continue
-                    meta = getattr(mod, "PLUGIN", {}) or {}
-                    name = str(meta.get("name") or fn[:-3])
-                    key = name if name not in self._pages else f"{name} ·plugin"
-                    icon = meta.get("icon", "_plugin")
-                    self._lang_pages[key] = (name, icon)
-                    page = ctk.CTkScrollableFrame(self.page_area, fg_color=self.BG)
-                    self._pages[key] = page
-                    try:
-                        build_fn(self, page)
-                    except Exception as e:
-                        self._log_exc(f"plugin build {name}", e)
-                        ctk.CTkLabel(page, text=f"⚠ Erreur dans le plugin « {name} » :\n{e}",
-                                     font=FONT_SMALL, text_color=RED, justify="left").pack(padx=20, pady=20)
-                    plugin_names.append(key)
-                    self._plugins.append({"name": name, "file": path, "key": key})
-                except Exception as e:
-                    self._log_exc(f"plugin load {fn}", e)
-        if plugin_names:
-            self._nav_groups = list(self.NAV_GROUPS) + [("PLUGINS", plugin_names)]
-            try: self._log(f"🧩  {len(plugin_names)} plugin(s) chargé(s) : " + ", ".join(plugin_names))
+                ver = str(plugin_store.read_plugin_meta(path).get("version", "0"))
+                pid = fn[:-3]
+                prev = found.get(pid)
+                if prev is None or not plugin_store.is_newer(prev["version"], ver):
+                    found[pid] = {"id": pid, "file": path, "source": source, "version": ver,
+                                  "bundled": (prev or {}).get("bundled", False) or source == "bundled"}
+                else:
+                    prev["bundled"] = prev["bundled"] or source == "bundled"
+        return found
+
+    def _load_plugins(self):
+        """Découvre les plugins (.py) et les ajoute comme pages de navigation.
+        Un plugin définit un dict PLUGIN {name, icon, version, …} et au moins une des
+        fonctions build(app, page) (sa page) ou on_load(app) (service en arrière-plan)."""
+        self._plugins = []
+        disabled = set(self.settings.get("disabled_plugins", []))
+        for pid, cand in sorted(self._plugin_candidates().items()):
+            if pid in disabled:
+                self._plugins.append(dict(cand, name=pid, key=None, enabled=False, module=None))
+                continue
+            if self._register_plugin(cand) is None:
+                # Présent sur le PC mais en erreur : on le garde dans la liste pour que
+                # le magasin ne propose pas de le « réinstaller » en boucle.
+                self._plugins.append(dict(cand, name=pid, key=None, enabled=True, module=None, error=True))
+        names = [p["key"] for p in self._plugins if p.get("key")]
+        self._nav_groups = list(self.NAV_GROUPS) + [("PLUGINS", ["Magasin"] + names)]
+        if names:
+            try: self._log(f"🧩  {len(names)} plugin(s) chargé(s) : " + ", ".join(names))
             except Exception: log_ignored()
+
+    def _register_plugin(self, cand):
+        """Charge un fichier plugin, construit sa page et lance son service éventuel.
+        Retourne l'entrée enregistrée (ou None si le plugin est invalide)."""
+        import importlib.util
+        pid, path = cand["id"], cand["file"]
+        try:
+            spec = importlib.util.spec_from_file_location(
+                f"pctool_plugin_{pid}_{int(time.time()*1000)}", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except Exception as e:
+            self._log_exc(f"plugin load {pid}", e)
+            return None
+        build_fn = getattr(mod, "build", None)
+        on_load = getattr(mod, "on_load", None)
+        if not callable(build_fn) and not callable(on_load):
+            return None
+        meta = getattr(mod, "PLUGIN", {}) or {}
+        name = str(meta.get("name") or pid)
+        entry = dict(cand, name=name, key=None, enabled=True, module=mod,
+                     version=str(meta.get("version", cand.get("version", "0"))))
+        if callable(build_fn):
+            key = name if name not in self._pages else f"{name} ·plugin"
+            self._lang_pages[key] = (name, meta.get("icon", "_plugin"))
+            page = ctk.CTkScrollableFrame(self.page_area, fg_color=self.BG)
+            self._pages[key] = page
+            try:
+                build_fn(self, page)
+            except Exception as e:
+                self._log_exc(f"plugin build {name}", e)
+                ctk.CTkLabel(page, text=f"⚠ Erreur dans le plugin « {name} » :\n{e}",
+                             font=FONT_SMALL, text_color=RED, justify="left").pack(padx=20, pady=20)
+            entry["key"] = key
+        if callable(on_load):
+            try:
+                on_load(self)
+            except Exception as e:
+                self._log_exc(f"plugin on_load {name}", e)
+        self._plugins = [p for p in getattr(self, "_plugins", []) if p["id"] != pid] + [entry]
+        return entry
+
+    def _unregister_plugin(self, pid):
+        """Retire un plugin de l'interface (page + menu) sans redémarrer.
+        Retourne True si le plugin a pu s'arrêter proprement (on_unload)."""
+        entry = next((p for p in getattr(self, "_plugins", []) if p["id"] == pid), None)
+        if entry is None:
+            return True
+        clean = True
+        mod = entry.get("module")
+        if mod is not None:
+            fn = getattr(mod, "on_unload", None)
+            if callable(fn):
+                try: fn(self)
+                except Exception as e: self._log_exc(f"plugin on_unload {pid}", e)
+            elif callable(getattr(mod, "on_load", None)):
+                clean = False     # service en arrière-plan sans arrêt prévu
+        key = entry.get("key")
+        if key:
+            if self._current == key:
+                self._show("Magasin")
+            self._nav_remove(key)
+            page = self._pages.pop(key, None)
+            if page is not None:
+                try: page.destroy()
+                except Exception: log_ignored()
+            self._lang_pages.pop(key, None)
+            if key in self._nav_order:
+                self._nav_order.remove(key)
+            rec = getattr(self, "_recent_pages", None)
+            if rec is not None and key in rec:
+                rec.remove(key)
+                self._render_recent()
+        self._plugins = [p for p in self._plugins if p["id"] != pid]
+        return clean
+
+    def _plugin_activate_live(self, cand):
+        """Charge un plugin pendant que l'app tourne et l'ajoute au menu."""
+        entry = self._register_plugin(cand)
+        if entry and entry.get("key"):
+            self._nav_order.append(entry["key"])
+            self._nav_add(entry["key"], "PLUGINS")
+            self._repack_nav(self._mode_visible())
+        return entry
 
     def _build_nav(self, parent):
         self._nav_rows, self._nav_group_lbls = {}, []
         self._nav_icon_imgs = {}
+        self._nav_parent = parent
         for group, names in getattr(self, "_nav_groups", self.NAV_GROUPS):
             lbl = ctk.CTkLabel(parent, text=group, font=(UI_FONT, 10, "bold"), text_color=self.MUTED, anchor="w")
             self._nav_group_lbls.append((lbl, [n for n in names if n in self._lang_pages]))
             for name in names:
-                if name not in self._lang_pages:
-                    continue
-                label, icon = self._lang_pages[name]
-                row = ctk.CTkFrame(parent, fg_color="transparent", height=40)
-                marker = ctk.CTkFrame(row, width=4, height=24, corner_radius=2, fg_color="transparent")
-                marker.pack(side="left", padx=(6, 0))
-                img = self._nav_icon_ctk(name, active=False)
-                self._nav_icon_imgs[name] = img
-                b = ctk.CTkButton(row, text=f"   {label}", image=img, compound="left",
-                                  command=lambda n=name: self._show(n),
-                                  fg_color="transparent", hover_color=self.RAISED, text_color=self.MUTED,
-                                  font=FONT_BODY, anchor="w", corner_radius=8, height=38, border_width=0)
-                b.pack(side="left", fill="x", expand=True, padx=(4, 6))
-                row._marker = marker
-                self._nav_rows[name] = row
-                self._nav_btns[name] = b
+                if name in self._lang_pages:
+                    self._nav_make_row(name)
         self._repack_nav(set(self._nav_order))
+
+    def _nav_make_row(self, name):
+        label, icon = self._lang_pages[name]
+        row = ctk.CTkFrame(self._nav_parent, fg_color="transparent", height=40)
+        marker = ctk.CTkFrame(row, width=4, height=24, corner_radius=2, fg_color="transparent")
+        marker.pack(side="left", padx=(6, 0))
+        img = self._nav_icon_ctk(name, active=False)
+        self._nav_icon_imgs[name] = img
+        b = ctk.CTkButton(row, text=f"   {label}", image=img, compound="left",
+                          command=lambda n=name: self._show(n),
+                          fg_color="transparent", hover_color=self.RAISED, text_color=self.MUTED,
+                          font=FONT_BODY, anchor="w", corner_radius=8, height=38, border_width=0)
+        b.pack(side="left", fill="x", expand=True, padx=(4, 6))
+        row._marker = marker
+        self._nav_rows[name] = row
+        self._nav_btns[name] = b
+
+    def _nav_add(self, name, group):
+        """Ajoute une entrée de menu à un groupe existant (plugin installé à chaud)."""
+        self._nav_make_row(name)
+        for _lbl, names in self._nav_group_lbls:
+            if _lbl.cget("text") == group:
+                names.append(name)
+                return
+        lbl = ctk.CTkLabel(self._nav_parent, text=group, font=(UI_FONT, 10, "bold"),
+                           text_color=self.MUTED, anchor="w")
+        self._nav_group_lbls.append((lbl, [name]))
+
+    def _nav_remove(self, name):
+        row = self._nav_rows.pop(name, None)
+        self._nav_btns.pop(name, None)
+        self._nav_icon_imgs.pop(name, None)
+        if row is not None:
+            try: row.destroy()
+            except Exception: log_ignored()
+        for _lbl, names in self._nav_group_lbls:
+            if name in names:
+                names.remove(name)
 
     def _repack_nav(self, visible):
         for lbl, _names in self._nav_group_lbls:
@@ -2919,6 +3034,7 @@ class ExtraMixin:
     SIMPLE_PAGES = {
         "Accueil", "Dashboard", "Nettoyage", "Sécurité", "Démarrage",
         "Désinstalleur", "Applications", "PC Distant", "Maison", "Historique",
+        "Magasin",
     }
 
     def _mode_visible(self):
@@ -2927,7 +3043,8 @@ class ExtraMixin:
             return set(self._nav_order)
         keep = set(self.SIMPLE_PAGES)
         for p in getattr(self, "_plugins", []):
-            keep.add(p.get("key", p.get("name")))
+            if p.get("key"):
+                keep.add(p["key"])
         return keep & set(self._nav_order)
 
     def _apply_ui_mode(self):
@@ -4293,6 +4410,7 @@ class ExtraMixin:
             bar = lambda x: self._x_ui(lambda: self._sp_bar.set(x))
             for k in self._sp_vals:
                 set_v(k, "…")
+            down = up = None
             lat = speed_latency()
             set_v("ping", f"{lat:.0f} ms" if lat is not None else "n/a")
             self._log(f"   Latence : {lat:.0f} ms" if lat is not None else "   ⚠  Latence indisponible (hors ligne ?)")
@@ -4314,6 +4432,10 @@ class ExtraMixin:
                 set_v("up", "n/a")
                 self._log(f"✖  Envoi : {type(e).__name__}")
             bar(1)
+            rec = getattr(self, "_tendances_append_speed", None)   # historique (plugin Tendances)
+            if rec and (down is not None or up is not None):
+                try: rec(lat, down, up)
+                except Exception: log_ignored()
             self._log("✔  Test de débit terminé\n")
         self._run_bg("Test de débit", t)
 
@@ -4491,7 +4613,301 @@ class ExtraMixin:
         self._run_bg("Détection des appareils (ARP)", t)
 
 
-class App(ExtraMixin, ctk.CTk):
+class StoreMixin:
+    # ════════════════════════════════════════════════════════
+    # PAGE  MAGASIN DE PLUGINS
+    # ════════════════════════════════════════════════════════
+    STORE_STATUS_TXT = {
+        "install": "", "update": "Mise à jour disponible", "installed": "Installé",
+        "incompatible": "", "disabled": "Désactivé", "local": "Installé à la main",
+    }
+
+    def _store_user_dir(self):
+        return os.path.join(APP_DIR, "plugins")
+
+    def _store_base_url(self):
+        return self.settings.get("store_url") or plugin_store.DEFAULT_BASE_URL
+
+    def _build_page_magasin(self):
+        page = ctk.CTkScrollableFrame(self.page_area, fg_color=self.BG)
+        self._pages["Magasin"] = page
+        self._mk_section_title(page, "🛍  Magasin de plugins",
+                               "Ajoutez des fonctions à PC Tool en un clic. Elles apparaissent tout de suite dans le menu.")
+        self._store_catalog = None
+        self._store_busy = set()
+        self._store_cat = "Tous"
+
+        bar = ctk.CTkFrame(page, fg_color="transparent")
+        bar.pack(fill="x", padx=14, pady=(0, 8))
+        self._store_search = ctk.CTkEntry(bar, placeholder_text="🔍  Rechercher un plugin…", width=260, height=34,
+                                          fg_color=self.RAISED, border_color=self.BORDER, text_color=self.TEXT)
+        self._store_search.pack(side="left")
+        self._store_search.bind("<KeyRelease>", lambda e: self._store_render())
+        self._x_btn(bar, "↻  Actualiser", self._store_refresh, kind="ghost", width=120).pack(side="left", padx=8)
+        self._store_status = ctk.CTkLabel(bar, text="", font=FONT_SMALL, text_color=self.MUTED)
+        self._store_status.pack(side="left", padx=6)
+
+        self._store_cats_row = ctk.CTkFrame(page, fg_color="transparent")
+        self._store_cats_row.pack(fill="x", padx=14, pady=(0, 8))
+        self._store_list = ctk.CTkFrame(page, fg_color="transparent")
+        self._store_list.pack(fill="both", expand=True)
+
+        foot = ctk.CTkLabel(page, text="🔒  Les plugins viennent uniquement du dépôt officiel PC Tool. "
+                                       "Chaque fichier est vérifié avant d'être installé.",
+                            font=FONT_TINY, text_color=self.MUTED)
+        foot.pack(anchor="w", padx=16, pady=(4, 14))
+
+    def _store_on_show(self):
+        if self._store_catalog is None and "_fetch" not in self._store_busy:
+            self._store_refresh()
+
+    def _store_refresh(self):
+        if "_fetch" in self._store_busy:
+            return
+        self._store_busy.add("_fetch")
+        self._store_status.configure(text="Chargement du catalogue…", text_color=self.MUTED)
+        cache = os.path.join(APP_DIR, "store_cache.json")
+
+        def work():
+            try:
+                plugins, cached = plugin_store.fetch_catalog(self._store_base_url(), cache)
+                err = None
+            except Exception as e:
+                plugins, cached, err = None, False, str(e)
+
+            def done():
+                self._store_busy.discard("_fetch")
+                if plugins is not None:
+                    self._store_catalog = plugins
+                    self._store_status.configure(
+                        text="⚠  Hors ligne : catalogue enregistré affiché." if cached else
+                        f"{len(plugins)} plugin(s) disponible(s).",
+                        text_color=ORANGE if cached else self.MUTED)
+                else:
+                    self._store_catalog = self._store_catalog or []
+                    self._store_status.configure(text=f"✖  {err}", text_color=RED)
+                self._store_render()
+            self._x_ui(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _store_installed(self):
+        """id -> infos sur les plugins présents sur ce PC (chargés ou désactivés)."""
+        return {p["id"]: p for p in getattr(self, "_plugins", [])}
+
+    def _store_items(self):
+        """Fusionne le catalogue et les plugins présents sur le PC."""
+        installed = self._store_installed()
+        items = []
+        for e in self._store_catalog or []:
+            st = plugin_store.plugin_status(e, installed, VERSION)
+            cur = installed.get(e["id"])
+            if cur and not cur.get("enabled", True) and st != "update":
+                st = "disabled"
+            items.append((e, st, cur))
+        known = {e["id"] for e in self._store_catalog or []}
+        for pid, cur in installed.items():
+            if pid in known:
+                continue
+            meta = plugin_store.read_plugin_meta(cur["file"])
+            e = {"id": pid, "name": cur.get("name") if cur.get("enabled", True) else meta.get("name", pid),
+                 "description": meta.get("description", "Plugin ajouté directement dans le dossier plugins."),
+                 "category": meta.get("category", "Outils"), "icon": meta.get("icon", "_plugin"),
+                 "version": str(meta.get("version", cur.get("version", "?"))), "min_app": "0"}
+            items.append((e, "local" if cur.get("enabled", True) else "disabled", cur))
+        return items
+
+    def _store_render(self):
+        if not hasattr(self, "_store_list"):
+            return
+        for w in self._store_list.winfo_children():
+            w.destroy()
+        for w in self._store_cats_row.winfo_children():
+            w.destroy()
+        items = self._store_items()
+
+        cats = ["Tous"] + sorted({e["category"] for e, _s, _c in items})
+        if self._store_cat not in cats:
+            self._store_cat = "Tous"
+        for c in cats:
+            active = c == self._store_cat
+            ctk.CTkButton(self._store_cats_row, text=c, width=10, height=28, corner_radius=14,
+                          fg_color=BLUE if active else self.RAISED, hover_color=BLUE2 if active else self.BORDER,
+                          text_color="#ffffff" if active else self.TEXT, font=FONT_SMALL,
+                          command=lambda c=c: (setattr(self, "_store_cat", c), self._store_render())
+                          ).pack(side="left", padx=(0, 6))
+
+        q = self._store_search.get().strip().lower()
+        shown = 0
+        order = {"update": 0, "install": 1, "installed": 2, "local": 2, "disabled": 3, "incompatible": 4}
+        for e, st, cur in sorted(items, key=lambda t: (order.get(t[1], 9), t[0]["name"].lower())):
+            if self._store_cat != "Tous" and e["category"] != self._store_cat:
+                continue
+            if q and q not in (e["name"] + " " + e["description"]).lower():
+                continue
+            self._store_card(e, st, cur)
+            shown += 1
+        if not shown:
+            msg = ("Aucun plugin ne correspond à votre recherche." if items else
+                   "Le catalogue est vide pour l'instant.")
+            ctk.CTkLabel(self._store_list, text=msg, font=FONT_BODY, text_color=self.MUTED).pack(pady=30)
+
+    def _store_card(self, e, st, cur):
+        card = ctk.CTkFrame(self._store_list, fg_color=self.CARD, corner_radius=12,
+                            border_width=1, border_color=GREEN if st == "update" else self.BORDER)
+        card.pack(fill="x", padx=14, pady=(0, 8))
+        try:
+            pil = render_nav_icon(e.get("icon", "_plugin"), size=32, color=(*hex_to_rgb(BLUE), 255))
+            img = ctk.CTkImage(light_image=pil, dark_image=pil, size=(32, 32))
+            ctk.CTkLabel(card, text="", image=img, width=44).pack(side="left", padx=(14, 4), pady=12)
+        except Exception:
+            log_ignored()
+        col = ctk.CTkFrame(card, fg_color="transparent")
+        col.pack(side="left", fill="x", expand=True, padx=6, pady=10)
+        head = ctk.CTkFrame(col, fg_color="transparent")
+        head.pack(anchor="w")
+        ctk.CTkLabel(head, text=e["name"], font=FONT_HEAD, text_color=self.TEXT).pack(side="left")
+        ctk.CTkLabel(head, text=f"  v{e['version']} · {e['category']}", font=FONT_TINY,
+                     text_color=self.MUTED).pack(side="left", pady=(3, 0))
+        badge = self.STORE_STATUS_TXT.get(st, "")
+        if cur and cur.get("error") and st == "installed":
+            badge, st = "Ne fonctionne pas sur ce PC", "error"
+        if cur and cur.get("bundled") and st in ("installed", "update"):
+            badge = "Inclus" if st == "installed" else badge
+        if st == "incompatible":
+            badge = f"Nécessite PC Tool {e['min_app']} ou plus récent"
+        if badge:
+            color = {"update": GREEN, "disabled": ORANGE, "incompatible": ORANGE, "error": RED}.get(st, self.MUTED)
+            ctk.CTkLabel(head, text=f"   ● {badge}", font=FONT_TINY, text_color=color).pack(side="left", pady=(3, 0))
+        if e.get("description"):
+            ctk.CTkLabel(col, text=e["description"], font=FONT_SMALL, text_color=self.MUTED,
+                         wraplength=560, justify="left").pack(anchor="w", pady=(2, 0))
+
+        btns = ctk.CTkFrame(card, fg_color="transparent")
+        btns.pack(side="right", padx=14)
+        pid = e["id"]
+        if pid in self._store_busy:
+            ctk.CTkLabel(btns, text="Patientez…", font=FONT_SMALL, text_color=self.MUTED).pack()
+            return
+        if st == "install":
+            b = self._x_btn(btns, "⬇  Installer", lambda: self._store_install(e), width=130)
+            b.pack()
+        elif st == "update":
+            self._x_btn(btns, f"⟳  Mettre à jour", lambda: self._store_install(e, update=True),
+                        kind="success", width=150).pack(pady=(0, 4))
+            ctk.CTkLabel(btns, text=f"v{cur.get('version', '?')} → v{e['version']}", font=FONT_TINY,
+                         text_color=self.MUTED).pack()
+        elif st == "disabled":
+            self._x_btn(btns, "Activer", lambda: self._store_enable(pid), width=130).pack(pady=(0, 4))
+            if cur and cur.get("source") == "user" and not cur.get("bundled"):
+                self._x_btn(btns, "Désinstaller", lambda: self._store_uninstall(e), kind="ghost",
+                            width=130).pack()
+        elif st in ("installed", "local", "error"):
+            row = ctk.CTkFrame(btns, fg_color="transparent")
+            row.pack()
+            if cur and cur.get("key"):
+                self._x_btn(row, "Ouvrir", lambda k=cur["key"]: self._show(k), width=90).pack(side="left", padx=(0, 6))
+            if cur and cur.get("source") == "user" and not cur.get("bundled"):
+                self._x_btn(row, "Désinstaller", lambda: self._store_uninstall(e), kind="ghost",
+                            width=110).pack(side="left")
+            else:
+                self._x_btn(row, "Désactiver", lambda: self._store_disable(pid), kind="ghost",
+                            width=110).pack(side="left")
+
+    # ── Actions ─────────────────────────────────────────────
+    def _store_install(self, e, update=False):
+        pid = e["id"]
+        if pid in self._store_busy:
+            return
+        self._store_busy.add(pid)
+        self._store_render()
+        self._store_status.configure(text=f"{'Mise à jour' if update else 'Installation'} de « {e['name']} »…",
+                                     text_color=self.MUTED)
+
+        def work():
+            try:
+                path = plugin_store.download_plugin(e, self._store_user_dir(), self._store_base_url())
+                err = None
+            except Exception as ex:
+                path, err = None, str(ex)
+
+            def done():
+                self._store_busy.discard(pid)
+                if err:
+                    self._store_status.configure(text=f"✖  {err}", text_color=RED)
+                    self._log(f"✖  Magasin : échec pour « {e['name']} » — {err}")
+                    self._store_render()
+                    return
+                clean = self._unregister_plugin(pid) if update else True
+                disabled = [d for d in self.settings.get("disabled_plugins", []) if d != pid]
+                if disabled != self.settings.get("disabled_plugins", []):
+                    self.settings["disabled_plugins"] = disabled
+                    try: save_settings(self.settings)
+                    except Exception: log_ignored()
+                cand = {"id": pid, "file": path, "source": "user", "version": e["version"],
+                        "bundled": bool((self._store_installed().get(pid) or {}).get("bundled"))}
+                cand["bundled"] = cand["bundled"] or self._plugin_candidates().get(pid, {}).get("bundled", False)
+                entry = self._plugin_activate_live(cand)
+                if entry is None:
+                    self._store_status.configure(text=f"✖  « {e['name']} » n'a pas pu démarrer.", text_color=RED)
+                else:
+                    extra = "" if clean else " Redémarrez PC Tool pour arrêter l'ancienne version."
+                    self._store_status.configure(
+                        text=f"✔  « {e['name']} » {'mis à jour' if update else 'installé'}.{extra}",
+                        text_color=GREEN)
+                    self._log(f"🛍  Magasin : « {e['name']} » v{e['version']} "
+                              f"{'mis à jour' if update else 'installé'}.")
+                self._store_render()
+            self._x_ui(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _store_uninstall(self, e):
+        pid = e["id"]
+        if not self._confirm(f"Désinstaller « {e['name']} » ?\n\nVous pourrez le réinstaller "
+                             "depuis le magasin à tout moment.", "Désinstaller un plugin"):
+            return
+        clean = self._unregister_plugin(pid)
+        try:
+            plugin_store.uninstall_plugin(pid, self._store_user_dir())
+        except Exception as ex:
+            self._store_status.configure(text=f"✖  Suppression impossible : {ex}", text_color=RED)
+            self._store_render()
+            return
+        # Si une version d'origine (incluse dans l'app) existe, elle reprend sa place.
+        cand = self._plugin_candidates().get(pid)
+        if cand and pid not in self.settings.get("disabled_plugins", []):
+            self._plugin_activate_live(cand)
+        extra = "" if clean else " Redémarrez PC Tool pour l'arrêter complètement."
+        self._store_status.configure(text=f"✔  « {e['name']} » désinstallé.{extra}", text_color=GREEN)
+        self._log(f"🛍  Magasin : « {e['name']} » désinstallé.")
+        self._store_render()
+
+    def _store_disable(self, pid):
+        d = list(self.settings.get("disabled_plugins", []))
+        if pid not in d:
+            d.append(pid)
+        self.settings["disabled_plugins"] = d
+        try: save_settings(self.settings)
+        except Exception: log_ignored()
+        entry = self._store_installed().get(pid, {})
+        clean = self._unregister_plugin(pid)
+        self._plugins.append(dict(entry, key=None, enabled=False, module=None))
+        extra = "" if clean else " Il s'arrêtera complètement au prochain démarrage."
+        self._store_status.configure(text=f"Plugin désactivé.{extra}", text_color=self.MUTED)
+        self._store_render()
+
+    def _store_enable(self, pid):
+        self.settings["disabled_plugins"] = [d for d in self.settings.get("disabled_plugins", []) if d != pid]
+        try: save_settings(self.settings)
+        except Exception: log_ignored()
+        cand = self._plugin_candidates().get(pid)
+        self._plugins = [p for p in self._plugins if p["id"] != pid]
+        if cand:
+            self._plugin_activate_live(cand)
+        self._store_status.configure(text="✔  Plugin activé.", text_color=GREEN)
+        self._store_render()
+
+
+class App(StoreMixin, ExtraMixin, ctk.CTk):
 
     def __init__(self):
         super().__init__()
@@ -5026,6 +5442,7 @@ class App(ExtraMixin, ctk.CTk):
         self._build_page_services()
         self._build_page_outils_reseau()
         self._build_page_maison()
+        self._build_page_magasin()
 
         mode_wrap = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         mode_wrap.pack(fill="x", padx=8, pady=(12,0))
@@ -5113,6 +5530,7 @@ class App(ExtraMixin, ctk.CTk):
             "Services":       ("Services & tâches",    "⏱"),
             "Outils réseau":  ("Outils réseau",        "🛰"),
             "Maison":         ("Maison connectée",     "🏠"),
+            "Magasin":        ("Magasin",              "🛍"),
         }
         self._lang_pages = lang_pages
         self._nav_groups = list(self.NAV_GROUPS)
@@ -5241,6 +5659,8 @@ class App(ExtraMixin, ctk.CTk):
         self._track_recent(name)
         if name == "Historique":
             self._hist_do_refresh()
+        elif name == "Magasin":
+            self._store_on_show()
 
     def _open_page_launcher(self):
         win = ctk.CTkToplevel(self)
@@ -9624,12 +10044,16 @@ class App(ExtraMixin, ctk.CTk):
             try:
                 cpu_thr = self.settings.get("cpu_alert", CPU_ALERT_THRESHOLD)
                 ram_thr = self.settings.get("ram_alert", RAM_ALERT_THRESHOLD)
-                if cpu > cpu_thr and not self._alert_shown.get("cpu"):
+                if getattr(self, "_surveillance_active", False):
+                    pass   # le plugin Surveillance gère les alertes (plus complètes)
+                elif cpu > cpu_thr and not self._alert_shown.get("cpu"):
                     self._alert_shown["cpu"] = True
                     self._notify_alert(f"⚠  CPU à {cpu:.0f}% — processus actifs élevés")
                 elif cpu <= cpu_thr - 10:
                     self._alert_shown["cpu"] = False
-                if ram_pct > ram_thr and not self._alert_shown.get("ram"):
+                if getattr(self, "_surveillance_active", False):
+                    pass
+                elif ram_pct > ram_thr and not self._alert_shown.get("ram"):
                     self._alert_shown["ram"] = True
                     self._notify_alert(f"⚠  RAM à {ram_pct:.0f}% utilisée")
                 elif ram_pct <= ram_thr - 10:
