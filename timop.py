@@ -4410,6 +4410,7 @@ class ExtraMixin:
             bar = lambda x: self._x_ui(lambda: self._sp_bar.set(x))
             for k in self._sp_vals:
                 set_v(k, "…")
+            down = up = None
             lat = speed_latency()
             set_v("ping", f"{lat:.0f} ms" if lat is not None else "n/a")
             self._log(f"   Latence : {lat:.0f} ms" if lat is not None else "   ⚠  Latence indisponible (hors ligne ?)")
@@ -4431,6 +4432,10 @@ class ExtraMixin:
                 set_v("up", "n/a")
                 self._log(f"✖  Envoi : {type(e).__name__}")
             bar(1)
+            rec = getattr(self, "_tendances_append_speed", None)   # historique (plugin Tendances)
+            if rec and (down is not None or up is not None):
+                try: rec(lat, down, up)
+                except Exception: log_ignored()
             self._log("✔  Test de débit terminé\n")
         self._run_bg("Test de débit", t)
 
@@ -10039,12 +10044,16 @@ class App(StoreMixin, ExtraMixin, ctk.CTk):
             try:
                 cpu_thr = self.settings.get("cpu_alert", CPU_ALERT_THRESHOLD)
                 ram_thr = self.settings.get("ram_alert", RAM_ALERT_THRESHOLD)
-                if cpu > cpu_thr and not self._alert_shown.get("cpu"):
+                if getattr(self, "_surveillance_active", False):
+                    pass   # le plugin Surveillance gère les alertes (plus complètes)
+                elif cpu > cpu_thr and not self._alert_shown.get("cpu"):
                     self._alert_shown["cpu"] = True
                     self._notify_alert(f"⚠  CPU à {cpu:.0f}% — processus actifs élevés")
                 elif cpu <= cpu_thr - 10:
                     self._alert_shown["cpu"] = False
-                if ram_pct > ram_thr and not self._alert_shown.get("ram"):
+                if getattr(self, "_surveillance_active", False):
+                    pass
+                elif ram_pct > ram_thr and not self._alert_shown.get("ram"):
                     self._alert_shown["ram"] = True
                     self._notify_alert(f"⚠  RAM à {ram_pct:.0f}% utilisée")
                 elif ram_pct <= ram_thr - 10:

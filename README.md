@@ -67,7 +67,13 @@ def build(app, page):
 ```
 
 Voir [`plugins/README.md`](plugins/README.md). Plugins inclus : Optimisation, Notes,
-Espace disque, Maintenance auto, Tendances.
+Espace disque, Maintenance auto, Tendances (avec historique du débit Internet),
+Mises à jour (mise à jour automatique de l'app et des plugins depuis GitHub).
+
+Dans le magasin : **Surveillance & alertes** (processeur, mémoire, disque, température,
+batterie), **Bloqueur de pubs** (tout le PC, via le fichier hosts), **Radar réseau**
+(appareils connectés + alerte si un inconnu arrive, réseaux WiFi autour), **Mes bots**
+(démarrer / arrêter / surveiller ses bots Discord) et **Minuteur** d'extinction.
 
 ### 🛍 Magasin de plugins
 La page **Magasin** installe de nouveaux plugins **en un clic**, sans redémarrer, et
